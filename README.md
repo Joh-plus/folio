@@ -1,5 +1,19 @@
 # Folio · PDF reading layouts
 
+[Open Folio on GitHub Pages](https://joh-plus.github.io/folio/)
+
+## 見開きPDFの読み方
+
+1. Web版にPDFを取り込み、本棚で書籍の詳細を開きます。
+2. **The book itself** タブの **Reading layout** で **Single page (spread PDF)** を選びます。
+   横長の画面でも、左右の紙面を収めたPDFの1ページが中央に表示されます。
+3. 左綴じは **→**、右綴じは **←** で次のPDFページに進みます。反対のキーで戻ります。
+4. 初期表示はページ全体が収まる最大倍率の85%です。**−**（マイナス）キーで50%まで縮小でき、**0** で初期表示に戻ります。
+
+設定はこの端末に書籍ごとに保存されます。通常の表示に戻すには **Automatic** を選びます。
+
+## Reading a spread PDF
+
 Open a PDF’s details, choose **The book itself** on the shelf, then select **Reading layout**.
 The setting also works while the book is open.
 
