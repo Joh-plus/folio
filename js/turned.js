@@ -1,5 +1,5 @@
 // A PDF read from right to left, or that no more: its places and marks go with its pages (leaves.js says how they are counted).
-import { fromFor, fromOf, pagesAt, pagesFor, spreadOf, startOf } from './leaves.js';
+import { fromFor, fromOf, onRight, pagesAt, pagesFor, singlePage, spreadOf, startOf } from './leaves.js';
 
 /** Turn a book's order round. marks: Map(page → strokes) → the same for its new pages. meta itself is changed. */
 export function turnAround(meta, marks = new Map()) {
@@ -36,7 +36,11 @@ export function turnAround(meta, marks = new Map()) {
   // (the spine is at the other side of every page now: to be measured again; the spot you were close to: gone)
   delete meta.inner;
   delete meta.near;
-  delete meta.side;
+  if (singlePage(meta)) {
+    const page = Math.max(1, Math.min(meta.pages, other(here)));
+    meta.spread = place(page);
+    meta.side = +onRight(to, page);
+  } else delete meta.side;
   return new Map([...marks].map(([n, strokes]) => [other(n), strokes]));
 }
 

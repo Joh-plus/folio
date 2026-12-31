@@ -6,6 +6,7 @@ import { NR } from './airleaf.js';
 import { clamp, lerp } from './anim.js';
 import { NARC, STATIONS } from './block.js';
 import { FLAG } from './markers.js';
+import { singlePage } from './leaves.js';
 import { DEG } from './reader-common.js';
 
 const ROOM = { side: 8, top: 10, bottom: 8 }; // px round a page alone
@@ -32,7 +33,14 @@ export class View {
     this.refit = false;
   }
 
-  /** One page at a time? */
+  get fixedPage() {
+    return singlePage(this.meta);
+  }
+
+  get minZoom() {
+    return this.fixedPage && this.solo ? this.rest.z : 0.85;
+  }
+
   /** As close as it goes: four times what there is to see at rest, both pages or the one. */
   get closest() {
     return 4 * (this.alone && !this.both ? this.alone : 1);
@@ -72,6 +80,31 @@ export class View {
     return { x: mid.x - app.cameraBase.x, y: (top + foot) / 2 - app.cameraBase.y, w: d.Wp * scale * k, h: (top - foot) * k, cm: scale * k };
   }
 
+  applyLayout() {
+    this.riding = this.cameFrom = null;
+    if (this.fixedPage && this.emptySpread(this.s)) {
+      this.goToPage(this.s ? this.d.pages : 1);
+    }
+    if (this.fixedPage) this.app.ui.restChrome();
+    this.layoutSpread = this.s;
+    this.both = false;
+    this.measureView();
+    this.home();
+    this.computeTexHeight();
+    this.prefetchSpread(this.s, 1);
+    this.looked();
+  }
+
+  // Project the actual gutter, allowing for the curvature of the leaf and the stack below it.
+  pageBounds() {
+    if (!this.solo || !this.fixedPage || this.flights.length || this.fan || this.gesture?.mode === 'slide') return null;
+    const spine = this.pagePx(this.pageHere(), this.side ? 0 : 1, 0.5);
+    if (!spine) return null;
+    const w = this.app.width;
+    const x = clamp(Math.round(spine[0]), 0, w);
+    return this.side ? { x, width: w - x } : { x: 0, width: x };
+  }
+
   /** The screen, the book or its flags have changed: is there room for one page only, and how large is it? */
   measureView() {
     const { app, d } = this;
@@ -79,16 +112,19 @@ export class View {
     const H = app.height - ROOM.top - ROOM.bottom;
     let z = 1;
     let up = 0;
-    if (app.height > 1.05 * app.width)
+    if (this.fixedPage || app.height > 1.05 * app.width)
       for (let i = 0; i < 6; i++) {
         const p = this.pageAt(1, z);
         up = this.flagsUp ? (FLAG.H - FLAG.STUCK + 0.15) * (d.Hc / 22.6) * p.cm : 0;
         z *= Math.min(W / p.w, (H - up) / p.h);
       }
-    this.alone = z > WORTH ? Math.min(z, 4) : 0;
+    if (this.fixedPage) {
+      this.both = false;
+      this.alone = Number.isFinite(z) && z > 0 ? Math.min(z, 4) : 1;
+    } else this.alone = z > WORTH ? Math.min(z, 4) : 0;
     this.flagRoom = up;
     if (!this.alone) this.both = false;
-    this.side = this.sideOf(this.s, this.side);
+    this.side = this.sideOf(this.phase === 'opening' ? this.sTarget : this.s, this.side);
     this.setRest();
     this.placeFlags();
   }
@@ -175,6 +211,12 @@ export class View {
     const side = this.facing(dir);
     if ((dir > 0) === (side === 1) || (!this.solo && this.whole)) return false;
     return this.sideOf(this.ahead, 1 - side) !== side;
+  }
+
+  // An odd page count can leave an empty spread after the last printed face (before it in RTL).
+  emptySpread(s) {
+    const { left, right } = this.spreadPages(s);
+    return !left && !right;
   }
 
   /** On by a page: over to the other one of the two, or over the leaf. */
@@ -274,7 +316,7 @@ export class View {
 
   /** Moved about by hand: the page in the middle of the screen is the one you're at. */
   seen() {
-    if (!this.solo || !this.zoomed) return;
+    if (this.fixedPage || !this.solo || !this.zoomed) return;
     const side = this.sideOf(this.s, this.panTarget.x > 0 ? 1 : 0);
     if (side === this.side) return;
     this.side = side;
@@ -460,6 +502,10 @@ export class View {
   // =============================================================== nearer and further
   /** After two fingers: on a page or on both, not somewhere between. */
   settleView() {
+    if (this.fixedPage) {
+      if (!this.zoomed) this.home();
+      return;
+    }
     if (!this.alone) return;
     const z = this.zoomTarget;
     const far = 1 + 0.6 * (this.alone - 1);
@@ -479,7 +525,8 @@ export class View {
   /** The zoom a step of `k` leads to; past the whole book or a page's own size, in or out, it stops there first. */
   zoomStep(k) {
     const z0 = this.zoomTarget;
-    const z1 = clamp(z0 * k, 0.85, this.closest);
+    const z1 = clamp(z0 * k, this.minZoom, this.closest);
+    if (this.fixedPage) return z1;
     if (this.alone) {
       if (!this.both && z1 < this.alone * 0.999) {
         if (z0 > this.alone * 1.001) return this.alone;
@@ -503,6 +550,17 @@ export class View {
     const { d, rest } = this;
     const s = this.root.scale.x;
     const z = this.zoomTarget;
+    if (this.fixedPage && this.solo) {
+      if (z <= rest.z) return this.panTarget.set(rest.x, rest.y);
+      // Keep the camera on this page even when the screen is wider than the paper.
+      const p = this.pageAt(this.side, z);
+      const k = this.worldPerPx(z) / 2;
+      const dx = Math.max(0, p.w - this.app.width) * k;
+      const dy = Math.max(0, p.h - this.app.height) * k;
+      this.panTarget.x = clamp(this.panTarget.x, p.x - dx, p.x + dx);
+      this.panTarget.y = clamp(this.panTarget.y, p.y - dy, p.y + dy);
+      return;
+    }
     if (this.solo && z <= rest.z) {
       // at rest on the page; on the way out, toward the middle of both
       const k = clamp((z - 1) / (rest.z - 1), 0, 1);
@@ -565,7 +623,7 @@ export class View {
       // (as the page lies: near the spine it bends away, and the column looks narrower there)
       const [a, b] = c && !this.nearing ? [this.pagePx(n, c.l, 0.5), this.pagePx(n, c.r, 0.5)] : [];
       const w = a && b ? ((b[0] - a[0]) * z0) / this.zoom : 0;
-      z1 = Math.min(4, z0 * (w ? clamp((0.95 * W) / w, 1.2, 1.7) : 1.35));
+      z1 = Math.min(this.fixedPage ? this.closest : 4, z0 * (w ? clamp((0.95 * W) / w, 1.2, 1.7) : 1.35));
       this.zoomAround(x, y, z0, z1, pan0);
       if (w) {
         this.panTarget.x = this.pan.x + ((a[0] + b[0]) / 2 - W / 2) * this.worldPerPx();
@@ -580,7 +638,7 @@ export class View {
   /** The view is in your hand: it stays where it is, on its way or not, and from now on goes with the fingers. */
   holdView() {
     if (this.riding) return;
-    this.zoomTarget = this.zoom;
+    this.zoomTarget = this.fixedPage ? Math.max(this.minZoom, this.zoom) : this.zoom;
     this.panTarget.copy(this.pan);
   }
   get nearing() {

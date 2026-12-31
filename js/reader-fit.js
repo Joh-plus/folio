@@ -145,7 +145,7 @@ export class ReaderFit {
     const fit = this.readFit();
     const d = this.d;
     // flatten the tilt when zoomed in so text is not foreshortened
-    const pitch = lerp(READ_PITCH, -5 * DEG, smoothstep(1.02, 1.7, z));
+    const pitch = this.fixedPage ? 0 : lerp(READ_PITCH, -5 * DEG, smoothstep(1.02, 1.7, z));
     out.quat.setFromEuler(_e.set(pitch, 0, 0, 'YXZ'));
     out.scale = fit.scale;
     // anchor: the gutter, a little above the boards

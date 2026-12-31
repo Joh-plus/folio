@@ -3,7 +3,7 @@
 import { ICON, nameIt } from './icons.js';
 import { sectionsOf } from './arrange.js';
 import { bare, folders, partsOf, way, within } from './places.js';
-import { fromOf, pageOf, readTo } from './leaves.js';
+import { fromOf, pageOf, readTo, singlePage } from './leaves.js';
 import { BINDINGS, bindingKind, defaultBinding, setDefaultBinding } from './binding.js';
 import { GSM_RANGE, PAPER_ORDER, PAPER_TYPES, fullSettings } from './paper.js';
 import { SPINES } from './stamping.js';
@@ -477,7 +477,12 @@ export class PanelUI {
          <section><div class="cloths" role="radiogroup" aria-label="Colour">${this.clothTiles(look)}</div></section>
          <section><div class="kinds" role="radiogroup" aria-label="Bound in">${this.kinds(bindingKind(look), look.cloth)}<div class="confirm" data-ask="material-all"><button type="button" class="btn" data-act="material-all">All books</button><button type="button" class="btn" data-act="material-all-yes" aria-label="Bind all books like this" title="Bind all books like this" hidden>${ICON.check}</button><button type="button" class="btn" data-act="material-all-no" aria-label="Leave them" hidden>${ICON.close}</button></div></div></section>
          <section><div class="covers" id="d-covers"></div></section>
-         ${meta.text ? '' : `<section><div class="line"><span>Right to left</span><button type="button" class="switch" id="d-rtl" role="switch" aria-checked="${!!meta.turned}" aria-label="The book is read from right to left"></button></div></section>`}
+         ${meta.text ? '' : `<section><h3><label for="d-layout">Reading layout</label></h3>
+           <div class="card"><select id="d-layout">
+             <option value="auto">Automatic</option>
+             <option value="single"${singlePage(meta) ? ' selected' : ''}>Single page (spread PDF)</option>
+           </select></div></section>
+         <section><div class="line"><span>Right to left</span><button type="button" class="switch" id="d-rtl" role="switch" aria-checked="${!!meta.turned}" aria-label="The book is read from right to left"></button></div></section>`}
          ${meta.text ? `<section><button type="button" class="more" data-act="type">${ICON.type}<span>Type</span>${ICON.right}</button></section>` : ''}
          <section><h3>Paper</h3><div id="pe-book"></div><button type="button" class="btn" data-act="paper-lib"${meta.paper ? '' : ' hidden'}>Like the others</button></section>
          <section><p class="quiet">${esc(meta.fileName || '')}<br>${bytes(meta.size)}, ${meta.turned || meta.pages} pages</p>
@@ -555,6 +560,19 @@ export class PanelUI {
     });
     if (meta.text) q('[data-act="type"]').addEventListener('click', () => this.openType(meta));
     q('[data-act="export"]').addEventListener('click', () => app.exportBook(meta));
+    const layout = q('#d-layout');
+    if (layout) layout.addEventListener('change', async () => {
+      if (layout.disabled) return;
+      layout.disabled = true;
+      try {
+        await app.setReadingLayout(meta, layout.value);
+      } catch {
+        this.toast('Could not save the reading layout', 4000);
+      } finally {
+        layout.value = singlePage(meta) ? 'single' : 'auto';
+        layout.disabled = false;
+      }
+    });
     const rtl = q('#d-rtl');
     if (rtl) rtl.addEventListener('click', async () => {
       if (rtl.disabled) return;

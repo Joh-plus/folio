@@ -244,7 +244,7 @@ export class UI {
     this.closePopovers();
     $('tray').hidden = !on;
     this.syncName();
-    this.lasting = on; // (a book just opened: the bars wait for the first page you turn)
+    this.lasting = on && !this.app.reader.fixedPage; // A full page can have print under the bars from the start.
     this.pokeChrome();
   }
 

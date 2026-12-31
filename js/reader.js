@@ -155,7 +155,8 @@ export class Reader {
     this.active = true;
     this.phase = 'opening';
     this.tl = 0;
-    const saved = clamp(this.meta.spread || 0, 0, d.leaves);
+    let saved = clamp(this.meta.spread || 0, 0, d.leaves);
+    if (this.fixedPage && this.emptySpread(saved)) saved = this.spreadWith(saved ? d.pages : firstInside(d.from));
     this.sTarget = at != null ? clamp(this.spreadWith(at), 0, d.leaves) : saved;
     const { near } = this.meta; // (closed while close to a page: the spot of it)
     this.nearSpot = near && this.spreadWith(near.page) === saved ? { ...near, s: saved, side: this.sideWith(near.page) } : null;
@@ -168,7 +169,9 @@ export class Reader {
     this.lifted = this.fan = null;
     this.hover.target = this.hover.amount = 0;
     this.startView();
-    this.side = at != null ? this.sideWith(at) : this.meta.side ?? (saved ? 0 : 1); // (a new book: its first leaf)
+    // Retain the requested face when switching back from a two-page view.
+    this.layoutSpread = at != null ? this.sTarget : this.meta.side != null ? saved : null;
+    this.side = at != null ? this.sideWith(at) : this.meta.side ?? (this.fixedPage ? Number(!!this.meta.rtl) : saved ? 0 : 1); // (a new book: its first leaf)
     this.zoom = this.zoomTarget = 1;
     this.pan.set(0, 0);
     this.panTarget.set(0, 0);
@@ -878,7 +881,9 @@ export class Reader {
     this.finishFlights(true);
     s = clamp(s, 0, this.d.leaves);
     side = this.sideOf(s, side);
+    this.layoutSpread = s;
     if (s === this.s) {
+      if (!this.solo) this.side = side;
       if (this.zoomed || (this.solo && side !== this.side)) this.look(side, 1, true); // (zoomed in: to the head of that page)
       return;
     }
@@ -1012,6 +1017,7 @@ export class Reader {
         this.app.ui.toast('Reading on from here', 1800);
       }
     }
+    if (this.s !== this.layoutSpread && !this.flights.length) this.layoutSpread = null;
     this.side = this.sideOf(this.s, this.side);
     this.prefetchSpread(this.s, 1);
     this.evictPages();
@@ -1036,19 +1042,27 @@ export class Reader {
     this._saveT = 0;
     // (while it still opens, it leafs to your place: that is where you are, not the leaf it has come to)
     if (!this.meta || !this.active || this.held || this.phase === 'opening') return;
+    this.recordPlace(this.meta);
+    const meta = this.meta;
+    // A close while a layout change is committing must not write the old preference back.
+    const save = () => store.putBook(meta).catch(() => {});
+    if (this.app.savingLayout?.id === meta.id) this.app.savingLayout.done.then(save, save);
+    else save();
+  }
+
+  recordPlace(meta) {
     // your place is where you are; if you went there from somewhere, the way back is kept with it
-    this.meta.spread = this.s;
-    if (this.solo) this.meta.side = this.side;
-    else delete this.meta.side;
-    if (this.finger) this.meta.back = { s: this.finger.s, side: this.finger.side, spot: this.finger.spot || null };
-    else delete this.meta.back;
+    meta.spread = this.s;
+    if (this.solo || (meta.readingLayout === 'auto' && meta.spread === this.layoutSpread)) meta.side = this.side;
+    else delete meta.side;
+    if (this.finger) meta.back = { s: this.finger.s, side: this.finger.side, spot: this.finger.spot || null };
+    else delete meta.back;
     // zoomed in, also the spot of the page
     const spot = this.zoomed ? this.spot() : null;
     const page = spot && this.spreadPages(this.s)[spot.side ? 'right' : 'left'];
-    if (page) this.meta.near = { page, u: +spot.u.toFixed(4), v: +spot.v.toFixed(4), cm: +spot.cm.toFixed(3) };
-    else delete this.meta.near;
-    this.meta.openedAt = Date.now();
-    store.putBook(this.meta).catch(() => {});
+    if (page) meta.near = { page, u: +spot.u.toFixed(4), v: +spot.v.toFixed(4), cm: +spot.cm.toFixed(3) };
+    else delete meta.near;
+    meta.openedAt = Date.now();
   }
 
 
@@ -1070,7 +1084,7 @@ export class Reader {
     this.updateBar();
     if (page) {
       const s = this.spreadWith(page);
-      if (s !== this.s && this.phase === 'reading') this.jumpTo(s, this.sideWith(page));
+      if ((s !== this.s || (this.fixedPage && page !== this.pageHere())) && this.phase === 'reading') this.jumpTo(s, this.sideWith(page));
     }
     this.app.invalidate();
   }
@@ -1177,7 +1191,7 @@ export class Reader {
     const near = this.zoomed;
     if (near || !this.makeRoom()) this.measureView();
     if (this.phase === 'reading') {
-      if (!near) this.home();
+      if (!near || this.fixedPage) this.home();
       this.updateBar();
     }
     this.computeTexHeight();
@@ -1215,7 +1229,8 @@ export class Reader {
         return true;
       case 'Home':
       case 'End':
-        this.jumpTo((k === 'End') === !this.meta.rtl ? this.d.leaves : 0);
+        if (this.fixedPage) this.goToPage((k === 'End') === !this.meta.rtl ? this.d.pages : firstInside(this.d.from));
+        else this.jumpTo((k === 'End') === !this.meta.rtl ? this.d.leaves : 0);
         return true;
       case 'Enter':
       case 'F3':

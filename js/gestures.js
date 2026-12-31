@@ -66,7 +66,7 @@ export class Gestures {
     const leaf = hit.object.userData.leaf;
     const front = leaf.side === 0;
     const page = this.sidesOf(leaf.k)[front ? 0 : 1];
-    if (!page) return null;
+    if (!page || (this.fixedPage && this.solo && page !== this.pageHere())) return null;
     return { leaf, page, front, u: front ? hit.uv.x : 1 - hit.uv.x, v: 1 - hit.uv.y, uvx: hit.uv.x, uvy: hit.uv.y };
   }
 
@@ -240,7 +240,7 @@ export class Gestures {
       const [a, b] = [...this.pointers.values()];
       const dist = Math.hypot(a.x - b.x, a.y - b.y);
       const most = this.closest;
-      const z1 = clamp((g.z0 * dist) / g.d0, 0.85, most);
+      const z1 = clamp((g.z0 * dist) / g.d0, this.minZoom, most);
       if (z1 === most) g.d0 = (g.z0 * dist) / most; // (as close as it goes: back out from here, at once)
       const mx = (a.x + b.x) / 2;
       const my = (a.y + b.y) / 2;
@@ -625,6 +625,7 @@ export class Gestures {
 
 
   zoomAround(sx, sy, z0, z1, pan0) {
+    if (this.fixedPage) z1 = clamp(z1, this.minZoom, this.closest);
     const ax = sx - this.app.width / 2;
     const ay = sy - this.app.height / 2;
     const w0 = this.worldPerPx(z0);
@@ -636,7 +637,7 @@ export class Gestures {
 
 
   setZoom(z) {
-    z = clamp(z, 0.85, this.closest);
+    z = clamp(z, this.minZoom, this.closest);
     this.zoomAround(this.app.width / 2, this.app.height / 2, this.zoomTarget, z, this.panTarget.clone());
     this.panSoft = 0.14;
     this.app.invalidate();
