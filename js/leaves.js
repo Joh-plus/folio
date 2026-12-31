@@ -19,6 +19,9 @@
 // left out of meta.pages. Odd pages lie on the left in such a book: meta.from is 0 (nothing on the front of the first leaf)
 // where that takes a blank.
 
+// A viewing preference only. Typeset books and unknown/older settings use the automatic view.
+export const singlePage = (meta) => !!meta && !meta.text && meta.readingLayout === 'single';
+
 export const fromOf = (meta) => meta.from ?? 1;
 
 /** What the PDF itself calls page n of a book that is read from its other end (and the other way round). */
@@ -79,7 +82,7 @@ export function moved(s, from, to) {
 export function relay(meta, to) {
   const from = fromOf(meta);
   if (to === from) return false;
-  if (meta.spread && meta.side != null) {
+  if (meta.side != null && (meta.spread || (singlePage(meta) && meta.spread === 0))) {
     // (one page at a time: exactly that page)
     const n = Math.max(firstInside(to), 2 * meta.spread + from - 1 + meta.side);
     meta.spread = spreadOf(to, n);

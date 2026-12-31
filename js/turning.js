@@ -261,7 +261,7 @@ export class Turning {
     if (this.flights.some((f) => f.mode === 'drag')) return false;
     const n = this.flights.filter((f) => f.dir === dir && this.flightCompletes(f)).length;
     const k = dir > 0 ? this.s + n : this.s - 1 - n;
-    const end = k < 0 || k >= this.d.leaves;
+    const end = k < 0 || k >= this.d.leaves || (this.fixedPage && this.emptySpread(dir > 0 ? k + 1 : k));
     if (end || n >= MOST) {
       if (end) this.app.ui.nudge(dir > 0 ? 'end' : 'start');
       return false;
@@ -548,7 +548,7 @@ export class Turning {
     this.app.clearPeek();
     if (this.flights.length) return false;
     const k = dir > 0 ? this.s : this.s - 1;
-    if (k < 0 || k >= this.d.leaves) {
+    if (k < 0 || k >= this.d.leaves || (this.fixedPage && this.emptySpread(this.s + dir))) {
       this.app.ui.nudge(dir > 0 ? 'end' : 'start');
       return false;
     }

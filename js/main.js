@@ -954,6 +954,38 @@ class App {
     }
   }
 
+  async setReadingLayout(meta, layout) {
+    const r = this.reader;
+    const current = () => r.isOpen && r.meta.id === meta.id;
+    if (meta.text || this.savingLayout) throw new Error('Layout unavailable');
+    const book = current() ? r.meta : meta;
+    const next = { ...book, readingLayout: layout };
+    if (current()) {
+      if (!r.canTurn() || r.held || r.pointers.size || r.drawing) throw new Error('Reader busy');
+      r.finishFlights(true);
+      r.saveNow();
+      r.recordPlace(next);
+      const side = r.solo || r.layoutSpread === r.s ? r.side : Number(!!meta.rtl);
+      next.side = r.sideOf(r.s, r.zoomed ? r.facing() : side);
+      delete next.near;
+    }
+    // Keep the visible view intact until IndexedDB commits.
+    const done = this.updateMeta(next);
+    this.savingLayout = { id: meta.id, done };
+    try {
+      await done;
+      const entry = this.shelf.all.get(meta.id);
+      for (const m of [meta, book, this.metas.find((m) => m.id === meta.id), entry?.meta, current() && r.meta])
+        if (m) m.readingLayout = layout;
+      if (current() && r.phase === 'reading') {
+        if (r.s === next.spread && next.side != null) r.side = next.side;
+        r.applyLayout();
+      }
+    } finally {
+      this.savingLayout = null;
+    }
+  }
+
   async updateMeta(meta, { retexture = false } = {}) {
     await store.putBook(meta);
     if (retexture) {
@@ -2012,7 +2044,17 @@ class App {
     if (this.bookcase.on) this.bookcase.draw(this.renderer, cam);
     else if (this.lexicon.on) this.lexicon.draw(this.renderer, mine, this.stirred);
     else if (this.shelf.parting && !this.reader.isOpen) this.shelf.drawParting(this.renderer, this.scene, cam, this.palette.bg);
-    else mine();
+    else {
+      const bounds = this.reader.pageBounds();
+      if (bounds) {
+        // Mask the neighbouring paper only for this draw. Leave the book and its textures intact.
+        this.renderer.clear();
+        this.renderer.setScissor(bounds.x, 0, bounds.width, this.height);
+        this.renderer.setScissorTest(true);
+      }
+      mine();
+      if (bounds) this.renderer.setScissorTest(false);
+    }
     this.stirred = false;
     this.renderer.setClearColor(0x000000, 0);
     if (this.magnifier.enabled && this.reader.isOpen) this.magnifier.render(this.renderer, this.scene, cam, this.stage.uniforms.under.value, this.reader.model.group.position.z);

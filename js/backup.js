@@ -165,6 +165,10 @@ async function join(mine, was, marks, theirs) {
   if (!mine.own && was.own) mine.own = was.own;
   if ((was.openedAt || 0) > (mine.openedAt || 0)) {
     mine.spread = was.spread;
+    if (was.side === 0 || was.side === 1) mine.side = was.side;
+    else delete mine.side;
+    if (was.near) mine.near = was.near;
+    else delete mine.near;
     mine.openedAt = was.openedAt;
   }
   await store.putBook(mine);
