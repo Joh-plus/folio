@@ -282,6 +282,7 @@ export class Reader {
   close() {
     if (!this.active || this.phase === 'closing') return;
     if (this.aside && this.app.lexicon.on) return this.app.lexicon.putAway(); // (that first)
+    this.arrowPage = null;
     this.showShelf(true);
     // whatever is in the air lands where it was going (a leaf in your hand, on the nearer side)
     this.lifted = null;
@@ -512,6 +513,8 @@ export class Reader {
       r.scale.setScalar(lerp(r.scale.x, P.c.scale, k));
       if (r.position.distanceToSquared(P.c.pos) > 1e-6 || 1 - Math.abs(r.quaternion.dot(P.c.quat)) > 1e-7) busy = true;
     }
+
+    if (this.arrowPage != null) this.advanceArrow();
 
     // zoom & pan
     if (this.moveView(dt, smoothDamp)) {
@@ -877,6 +880,7 @@ export class Reader {
   // =============================================================== keeping your place
   /** Go somewhere on purpose (a flag, the contents, a page number): where you were reading is kept, to go back to. */
   jumpTo(s, side = 0) {
+    this.arrowPage = null;
     if (!this.canTurn()) return;
     this.finishFlights(true);
     s = clamp(s, 0, this.d.leaves);
@@ -998,7 +1002,7 @@ export class Reader {
     this.setRest();
     this.cameFrom = null;
     if (this.zoomed) this.arrive(1, side, s);
-    else this.home();
+    else this.home(true);
   }
 
 
@@ -1200,6 +1204,28 @@ export class Reader {
   }
 
 
+  // Count key presses against the requested PDF page, even while its leaf is in flight.
+  // Like the rest of the reader, +1 goes right (backwards in a turned PDF).
+  arrow(dir) {
+    if (!this.fixedPage || !this.solo) return this.step(dir);
+    const page = this.arrowPage ?? this.pageHere(this.fan?.s1 ?? this.ahead);
+    this.arrowPage = clamp(page + dir, firstInside(this.d.from), this.d.pages);
+    this.advanceArrow();
+  }
+
+  advanceArrow() {
+    if (!this.canTurn() || this.flights.length || this.riding || this.gesture) return;
+    const page = this.pageHere();
+    const dir = Math.sign(this.arrowPage - page);
+    if (!dir) {
+      this.arrowPage = null;
+      return;
+    }
+    // Let the camera reach the other face before starting the next turn.
+    if (this.pan.distanceTo(this.panTarget) > this.d.Wp * this.root.scale.x * 0.05) return;
+    if (!this.step(dir) || page + dir === this.arrowPage) this.arrowPage = null;
+  }
+
   key(e) {
     if (!this.active) return false;
     const k = e.key;
@@ -1214,10 +1240,10 @@ export class Reader {
     }
     switch (k) {
       case 'ArrowRight':
-        this.next();
+        this.arrow(1);
         return true;
       case 'ArrowLeft':
-        this.prev();
+        this.arrow(-1);
         return true;
       // (reading on: to the left in a book that is read from right to left)
       case 'PageDown':

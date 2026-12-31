@@ -43,7 +43,7 @@ def exercise(browser):
 
     def at(n):
         print("Checking page", n)
-        wait(f"r.solo && !r.flights.length && !r.fan && r.pageHere() === {n} && !r.nearing")
+        wait(f"r.solo && r.arrowPage == null && !r.flights.length && !r.fan && !r.riding && r.pageHere() === {n} && !r.nearing")
 
     def layout(value):
         evaluate("folio.ui.openDetails(folio.reader.meta)")
@@ -84,7 +84,25 @@ def exercise(browser):
                    ("Home", 1), ("ArrowLeft", 1), ("PageDown", 2)]:
         page.keyboard.press(key)
         at(n)
-    evaluate("folio.reader.setZoom(0.5)")
+    assert evaluate("folio.reader.zoomTarget === folio.reader.alone * 0.85")
+    page.keyboard.press("-")
+    assert evaluate("folio.reader.zoomTarget < folio.reader.rest.z && folio.reader.solo")
+    evaluate("folio.reader.setZoom(0.01); folio.reader.settleView()")
+    at(2)
+    assert evaluate("folio.reader.zoomTarget === folio.reader.alone * 0.5")
+    for key, n in [("ArrowRight", 3), ("ArrowRight", 4), ("ArrowLeft", 3), ("ArrowLeft", 2)]:
+        page.keyboard.press(key)
+        at(n)
+        wait("r.pan.distanceTo(r.panTarget) < 0.005")
+        assert evaluate("""() => {
+          const r = folio.reader;
+          const bounds = r.pageBounds();
+          const left = r.pagePx(r.pageHere(), 0, .5)[0];
+          const right = r.pagePx(r.pageHere(), 1, .5)[0];
+          return r.zoomTarget === r.minZoom && Math.abs(left + right - innerWidth) < innerWidth * .03
+            && (r.side ? Math.abs(bounds.x - left) : Math.abs(bounds.width - right)) < 1;
+        }""")
+    page.keyboard.press("0")
     assert evaluate("folio.reader.zoomTarget === folio.reader.rest.z")
     page.keyboard.press("=")
     assert evaluate("folio.reader.zoomed")
@@ -142,8 +160,22 @@ def exercise(browser):
       const restored = await backup.restoreBackup(data, []);
       return restored.added[0].readingLayout === 'single';
     }""")
-    assert not errors, errors
     print("Backup and merge OK")
+    for rtl in [False, True]:
+        if rtl:
+            evaluate("folio.turnBook(folio.reader.meta.id)")
+        at(3)
+        assert evaluate("!!folio.reader.meta.rtl") == rtl
+        forward, back = ("ArrowLeft", "ArrowRight") if rtl else ("ArrowRight", "ArrowLeft")
+        for key, physical in [(forward, 4), (forward, 5), (back, 4), (back, 3)]:
+            page.keyboard.press(key)
+            at(6 - physical if rtl else physical)
+        for key, count, physical in [(back, 2, 1), (forward, 4, 5), (back, 4, 1), (forward, 2, 3)]:
+            for _ in range(count):
+                page.keyboard.press(key)
+            at(6 - physical if rtl else physical)
+    assert not errors, errors
+    print("Single presses and consecutive arrows in both directions OK")
     context.close()
 
 

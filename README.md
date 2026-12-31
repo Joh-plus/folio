@@ -6,7 +6,9 @@ The setting also works while the book is open.
 - **Automatic** uses Folio’s usual layout for the screen. This is the default for existing books.
 - **Single page (spread PDF)** centers one complete PDF page, even on a landscape screen.
   Use it for scans with two printed pages on each PDF page. Move forward or back by one PDF
-  page. Zooming out stops at the whole page. Press **0** to return to that view.
+  page per arrow press. In right-to-left books, the left arrow advances.
+  The starting size is 85% of the full-page fit. You can zoom out to 50% without
+  revealing the neighbouring page. Press **0** to return to the starting size.
 
 The setting stays with the book on this device. It is included in library backups. Restoring
 a duplicate keeps the local layout. The original PDF, page numbers, cover rules and annotation

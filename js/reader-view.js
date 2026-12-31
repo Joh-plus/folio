@@ -10,6 +10,9 @@ import { singlePage } from './leaves.js';
 import { DEG } from './reader-common.js';
 
 const ROOM = { side: 8, top: 10, bottom: 8 }; // px round a page alone
+// Fractions of the full-page fit, independent of the zoom for the open book.
+const SINGLE_HOME = 0.85;
+const SINGLE_MIN = 0.5;
 const WORTH = 1.3; // one page has to come out this much larger, or both stay
 const NEAR = 1.05; // zoomed in from here on (against the page or the book at rest)
 const SOFT = { usual: 0.14, slide: 0.17, ride: 0.045 }; // s: how closely the view follows (in your hand: at once)
@@ -23,6 +26,7 @@ const _view = { pos: new THREE.Vector3(), quat: new THREE.Quaternion(), scale: 1
 
 export class View {
   startView() {
+    this.arrowPage = null;
     this.side = 1; // the page you look at, when it is one: 0 the left, 1 the right
     this.both = false; // both pages asked for, on a screen that would show one
     this.riding = null; // the leaf the view goes over with
@@ -38,7 +42,7 @@ export class View {
   }
 
   get minZoom() {
-    return this.fixedPage && this.solo ? this.rest.z : 0.85;
+    return this.fixedPage && this.solo ? this.alone * SINGLE_MIN : 0.85;
   }
 
   /** As close as it goes: four times what there is to see at rest, both pages or the one. */
@@ -81,6 +85,7 @@ export class View {
   }
 
   applyLayout() {
+    this.arrowPage = null;
     this.riding = this.cameFrom = null;
     if (this.fixedPage && this.emptySpread(this.s)) {
       this.goToPage(this.s ? this.d.pages : 1);
@@ -138,7 +143,7 @@ export class View {
     if (!flags) return;
     for (const f of flags) f.at = f.u;
     if (!this.alone || !flags.length) return;
-    const p = this.pageAt(1, this.alone);
+    const p = this.pageAt(1, this.homeZoom);
     const half = (0.5 * FLAG.W + 0.1) * p.cm + 12;
     const buttons = [...document.querySelectorAll('#bar > :not([hidden])')].map((b) => b.getBoundingClientRect());
     const free = (u) =>
@@ -165,10 +170,14 @@ export class View {
     return side ? 1 : 0;
   }
 
+  get homeZoom() {
+    return this.fixedPage ? this.alone * SINGLE_HOME : this.alone;
+  }
+
   setRest() {
     if (!this.solo) this.rest = { z: 1, x: 0, y: 0 };
     else {
-      const z = this.alone;
+      const z = this.homeZoom;
       const p = this.pageAt(this.side, z);
       this.rest = { z, x: p.x, y: p.y + ((this.flagRoom + ROOM.top - ROOM.bottom) / 2) * this.worldPerPx(z) };
     }
@@ -176,10 +185,10 @@ export class View {
   }
 
   /** Back to the page (or both), as large as it is at rest. */
-  home() {
+  home(keepScale = false) {
     this.makeRoom();
     const { z, x, y } = this.setRest();
-    this.zoomTarget = z;
+    this.zoomTarget = keepScale && this.fixedPage ? clamp(this.zoomTarget, this.minZoom, this.closest) : z;
     this.panTarget.set(x, y);
     this.panSoft = SOFT.slide;
     this.app.invalidate();
@@ -237,7 +246,7 @@ export class View {
     this.setRest();
     if (was && head) this.arrive(1, side);
     else if (was) this.comeTo(dir, side, was, true);
-    else this.home();
+    else this.home(true);
     this.looked();
   }
 
@@ -467,14 +476,14 @@ export class View {
     if (!fl) return;
     if (!this.flights.includes(fl) || this.zoomed || !this.solo) {
       this.riding = null;
-      if (this.solo && !this.zoomed) this.home();
+      if (this.solo && !this.zoomed) this.home(true);
       return;
     }
     // (the finger's place over the book moves with the view: what it holds has to be told)
     if (fl.mode === 'drag') for (const p of this.pointers.values()) if (this.gesture && this.gesture.mode === 'turn') this.updateDrag(p.x, p.y);
     const c = Math.abs(this.rest.x);
     this.panTarget.set(c * Math.cos(Math.PI * clamp(fl.t, 0, 1)), this.rest.y);
-    this.zoomTarget = this.rest.z;
+    if (!this.fixedPage) this.zoomTarget = this.rest.z;
     this.panSoft = SOFT.ride;
   }
 
@@ -487,7 +496,7 @@ export class View {
 
   slide(g, dx) {
     const c = Math.abs(this.rest.x);
-    this.panTarget.set(clamp(g.from - dx * this.worldPerPx(this.rest.z), -c, c), this.rest.y);
+    this.panTarget.set(clamp(g.from - dx * this.worldPerPx(this.fixedPage ? this.zoomTarget : this.rest.z), -c, c), this.rest.y);
     this.panSoft = SOFT.ride;
     this.app.invalidate();
   }
@@ -502,10 +511,7 @@ export class View {
   // =============================================================== nearer and further
   /** After two fingers: on a page or on both, not somewhere between. */
   settleView() {
-    if (this.fixedPage) {
-      if (!this.zoomed) this.home();
-      return;
-    }
+    if (this.fixedPage) return this.clampPan();
     if (!this.alone) return;
     const z = this.zoomTarget;
     const far = 1 + 0.6 * (this.alone - 1);
